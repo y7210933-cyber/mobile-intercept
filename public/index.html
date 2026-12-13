@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Intercept">
+<meta name="theme-color" content="#0f1115">
+<link rel="icon" href="/__mi/icon.svg">
+<link rel="apple-touch-icon" href="/__mi/icon.svg">
+<link rel="stylesheet" href="/__mi/app.css">
+<title>Intercept</title>
+</head>
+<body>
+<header>
+  <form id="go" autocomplete="off">
+    <button type="button" id="back" class="icon" aria-label="Back">&#8249;</button>
+    <input id="url" type="text" placeholder="Search or enter website" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url" enterkeyhint="go">
+    <button type="button" id="reload" class="icon" aria-label="Reload">&#8635;</button>
+  </form>
+  <div class="bar">
+    <nav class="tabs">
+      <button data-tab="browse" class="on">Browse</button>
+      <button data-tab="intercept">Intercept<span id="badge" hidden></span></button>
+      <button data-tab="history">History</button>
+    </nav>
+    <label class="switch" title="Intercept on or off">
+      <input type="checkbox" id="icpt">
+      <span class="track"><span class="knob"></span></span>
+      <b id="icptLabel">Off</b>
+    </label>
+  </div>
+</header>
+
+<main>
+  <section id="browse" class="pane on">
+    <iframe id="frame" title="Website" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+    <div id="empty">
+      <h2>Type a website above</h2>
+      <p>Pages you open here go through Intercept. Turn Intercept on to hold each request, then forward, edit, drop or copy it.</p>
+    </div>
+  </section>
+
+  <section id="intercept" class="pane">
+    <div class="tools">
+      <label class="check"><input type="checkbox" id="skip" checked> Let images, CSS, fonts and scripts pass</label>
+      <div class="row">
+        <button id="fwdAll" class="btn">Forward all</button>
+        <button id="dropAll" class="btn danger">Drop all</button>
+      </div>
+    </div>
+    <div id="queue"></div>
+    <p id="queueEmpty" class="muted center"></p>
+  </section>
+
+  <section id="history" class="pane">
+    <div class="tools">
+      <input id="filter" type="search" placeholder="Filter by address" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button id="clearHist" class="btn">Clear</button>
+    </div>
+    <div id="hist"></div>
+  </section>
+</main>
+
+<button id="held" class="banner" hidden></button>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-head">
+    <button id="sheetClose" class="btn">Close</button>
+    <strong id="sheetTitle"></strong>
+  </div>
+  <div class="sheet-body">
+    <div class="seg"><button data-v="request" class="on">Request</button><button data-v="response">Response</button></div>
+    <pre id="sheetText"></pre>
+    <div class="row wrap">
+      <button id="copyReq" class="btn">Copy request</button>
+      <button id="copyCurl" class="btn">Copy as curl</button>
+      <button id="copyRes" class="btn">Copy response</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<script src="/__mi/app.js"></script>
+</body>
+</html>

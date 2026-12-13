@@ -548,6 +548,22 @@ const STATIC = {
   'icon.svg': 'image/svg+xml',
 };
 
+// The main page is sent with its CSS and JS built in, so it never depends on
+// extra requests (which can fail while Render wakes the service up, or be
+// answered with the login page).
+function buildIndex() {
+  const read = (f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8');
+  return read('index.html')
+    .replace('<link rel="stylesheet" href="/__mi/app.css">', () => `<style>\n${read('app.css')}\n</style>`)
+    .replace('<script src="/__mi/app.js"></script>', () => `<script>\n${read('app.js').replace(/<\/script/gi, '<\\/script')}\n</script>`);
+}
+const INDEX_HTML = buildIndex();
+
+function serveIndex(res) {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(INDEX_HTML);
+}
+
 function serveStatic(res, name) {
   const type = STATIC[name];
   if (!type) return sendText(res, 404, 'Not found');
@@ -567,6 +583,7 @@ async function route(req, res) {
     return sendText(res, 500, page('Setup needed', '<h1>Almost ready</h1><p>Set the <b>PASSWORD</b> environment variable on Render, then redeploy.</p>'), 'text/html; charset=utf-8');
   }
   if (p === '/__mi/login') return login(req, res);
+  if (p === '/__mi/app.css' || p === '/__mi/app.js' || p === '/__mi/icon.svg') return serveStatic(res, p.slice('/__mi/'.length));
   if (!authed(req)) {
     if (p.startsWith('/__mi/api/')) return sendJson(res, 401, { error: 'login' });
     if (p === '/' || p.startsWith('/__mi/') || (req.method === 'GET' && String(req.headers['sec-fetch-dest'] || '').match(/document|iframe/)))
@@ -591,7 +608,7 @@ async function route(req, res) {
   // send it to the same path on that page's real site.
   const ref = proxiedReferer(req);
   if (ref) return redirect(res, toProxyPath(new URL(req.url, ref.origin)), 307);
-  if (p === '/') return serveStatic(res, 'index.html');
+  if (p === '/') return serveIndex(res);
   return sendText(res, 404, 'Not found');
 }
 

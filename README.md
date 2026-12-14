@@ -31,6 +31,25 @@ Manual setup instead of the Blueprint: New > Web Service, runtime Node, build co
 - **Copy / Copy curl:** copies the request text as it is in the editor.
 - **History:** tap a row to see the full request and response, and copy either one.
 
+## AI access (Grok, Gemini, ChatGPT, Claude, ...)
+
+AIs that have no browser of their own can use Intercept as one. Open the **AI** tab in the app and copy the message or the link into the AI chat. The AI reads a guide at `/ai?key=...` and then works by opening addresses:
+
+- `/ai/open?url=example.com`: the page comes back as plain text. Every link, button and field gets a number, like `[5: link "Sign in"]`.
+- `/ai/click?n=5`, `/ai/type?n=3&text=hello&submit=1`, `/ai/submit`, `/ai/back`, `/ai/search?q=...`
+- `/ai/find?q=...` finds words on the page. `/ai/ask?q=how do I log in` answers from the guide and points to matching parts of the page. `/ai/help` is the full guide.
+- `/ai/fetch` and `/ai/send` send raw HTTP requests (like Burp Repeater), and `send?id=N` replays one from History.
+- `/ai/intercept`, `/ai/pending`, `/ai/forward`, `/ai/drop`, `/ai/history`, `/ai/request`, `/ai/cookies` control the proxy.
+
+Every answer ends with ready-made links for the next step, so chat AIs that can only open links still work (`&urls=1` adds a link for every item). Add `format=json`, or send the key in an `X-API-Key` / `Authorization: Bearer` header, to get JSON.
+
+Other ways in:
+
+- **MCP server:** `https://YOUR-APP.onrender.com/mcp?key=KEY` (streamable HTTP, same tools).
+- **OpenAPI schema:** `https://YOUR-APP.onrender.com/ai/openapi.json` for custom GPT actions or function calling (auth: Bearer with the key).
+
+The key is made from your password and `SESSION_SECRET`, or set `API_KEY` yourself to choose or change it. The AI's requests show in History marked "AI", and the AI shares the cookie jar with your phone. The AI browser does not run JavaScript, so it suits normal sites, forms, search results and APIs best; for app-like sites the guide tells the AI to use the site's API or your phone's History instead.
+
 ## Run locally
 
 ```

@@ -7,12 +7,15 @@ const path = require('path');
 const { Readable } = require('stream');
 const { rewriteHtml, rewriteCss, toProxyPath, fromProxyPath } = require('./lib/rewrite');
 const { CookieJar } = require('./lib/jar');
+const { createAgent } = require('./lib/agent');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PASSWORD = process.env.PASSWORD || '';
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const AUTH = crypto.createHmac('sha256', SECRET).update('auth:' + PASSWORD).digest('base64url');
 const AUTH_COOKIE = 'mi_auth';
+// Key for AIs. Set API_KEY to choose one; otherwise it is made from the password and secret.
+const API_KEY = process.env.API_KEY || crypto.createHmac('sha256', SECRET).update('api:' + PASSWORD).digest('base64url').slice(0, 32);
 const MAX_BODY = 20 * 1024 * 1024;
 const MAX_REWRITE = 15 * 1024 * 1024;
 const PREVIEW = 64 * 1024;
@@ -26,6 +29,7 @@ const pending = new Map();
 const history = [];
 let seq = 0;
 let historyVersion = 0;
+const ownHosts = new Set();
 
 // ---------- small helpers ----------
 
@@ -530,6 +534,8 @@ async function api(req, res, p) {
       const h = history.find((x) => x.id === Number(body.id));
       return h ? sendJson(res, 200, historyDetail(h)) : sendJson(res, 404, { error: 'Not found' });
     }
+    case '/__mi/api/ai':
+      return sendJson(res, 200, aiInfo(req));
     case '/__mi/api/history/clear':
       history.length = 0;
       historyVersion++;
@@ -537,6 +543,45 @@ async function api(req, res, p) {
     default:
       return sendJson(res, 404, { error: 'Unknown' });
   }
+}
+
+// ---------- AI agent ----------
+
+const agent = createAgent({
+  jar,
+  settings,
+  pending,
+  history,
+  addHistory,
+  nextId: () => ++seq,
+  bump: () => historyVersion++,
+  decide,
+  releaseAll,
+  publicItem,
+  historySummary,
+  historyDetail,
+  parseRaw,
+  charsetOf,
+  decodeText,
+  isTextType,
+  readBody,
+  clientIp,
+  isAuthed: authed,
+  checkKey: (k) => !!PASSWORD && safeEqual(k, API_KEY),
+  isOwnHost: (h) => ownHosts.has(h),
+});
+
+function aiInfo(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const base = `${proto}://${req.headers.host}`;
+  const start = `${base}/ai?key=${API_KEY}`;
+  return {
+    key: API_KEY,
+    start,
+    mcp: `${base}/mcp?key=${API_KEY}`,
+    openapi: `${base}/ai/openapi.json`,
+    prompt: `You can browse the web and test websites with my tool "Intercept". Open this address to read how it works: ${start}\nThen use it by opening the addresses it gives you (open a page, click items by number, type into boxes). Keep the key in every address. Every answer ends with the next links you can open.`,
+  };
 }
 
 // ---------- static files ----------
@@ -577,12 +622,19 @@ function serveStatic(res, name) {
 // ---------- router ----------
 
 async function route(req, res) {
-  const p = new URL(req.url, 'http://x').pathname;
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  if (req.headers.host) ownHosts.add(String(req.headers.host).toLowerCase());
   if (p === '/__mi/health') return sendText(res, 200, 'ok');
+  if (p === '/robots.txt' && !proxiedReferer(req)) return sendText(res, 200, 'User-agent: *\nAllow: /ai\nAllow: /mcp\nDisallow: /p/\nDisallow: /__mi/\n');
   if (!PASSWORD) {
     return sendText(res, 500, page('Setup needed', '<h1>Almost ready</h1><p>Set the <b>PASSWORD</b> environment variable on Render, then redeploy.</p>'), 'text/html; charset=utf-8');
   }
   if (p === '/__mi/login') return login(req, res);
+  // AI endpoints. A proxied page asking for its own site's /ai or /mcp (no key) falls through.
+  if ((p === '/ai' || p.startsWith('/ai/') || p === '/mcp') && !(proxiedReferer(req) && !url.searchParams.get('key') && !req.headers['x-api-key'] && !req.headers.authorization)) {
+    return p === '/mcp' ? agent.mcp(req, res, url) : agent.http(req, res, url);
+  }
   if (p === '/__mi/app.css' || p === '/__mi/app.js' || p === '/__mi/icon.svg') return serveStatic(res, p.slice('/__mi/'.length));
   if (!authed(req)) {
     if (p.startsWith('/__mi/api/')) return sendJson(res, 401, { error: 'login' });

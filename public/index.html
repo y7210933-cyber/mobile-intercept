@@ -25,6 +25,7 @@
       <button data-tab="browse" class="on">Browse</button>
       <button data-tab="intercept">Intercept<span id="badge" hidden></span></button>
       <button data-tab="history">History</button>
+      <button data-tab="ai">AI</button>
     </nav>
     <label class="switch" title="Intercept on or off">
       <input type="checkbox" id="icpt">
@@ -61,6 +62,34 @@
       <button id="clearHist" class="btn">Clear</button>
     </div>
     <div id="hist"></div>
+  </section>
+  <section id="ai" class="pane">
+    <div class="aibox">
+      <h2>Let other AIs use Intercept</h2>
+      <p class="muted">Grok, Gemini, ChatGPT and other AIs without a browser can open pages, click, type, log in, send raw requests and work the Intercept queue through these links. Anyone with the key can use your tool, so keep it private.</p>
+
+      <h3>1. Paste this into the AI chat</h3>
+      <pre id="aiPrompt">Loading…</pre>
+      <button class="btn primary" data-copy="aiPrompt">Copy message</button>
+
+      <h3>2. Or just give it this link</h3>
+      <pre id="aiStart"></pre>
+      <button class="btn" data-copy="aiStart">Copy link</button>
+
+      <h3>MCP server (Claude, ChatGPT connectors, Gemini CLI, Grok API)</h3>
+      <pre id="aiMcp"></pre>
+      <button class="btn" data-copy="aiMcp">Copy MCP address</button>
+
+      <h3>OpenAPI schema (ChatGPT custom GPT actions)</h3>
+      <pre id="aiOpenapi"></pre>
+      <p class="muted">Import this address in Actions, then pick Authentication: API Key, Bearer, and paste the key.</p>
+      <button class="btn" data-copy="aiOpenapi">Copy schema address</button>
+
+      <h3>Key</h3>
+      <pre id="aiKey"></pre>
+      <button class="btn" data-copy="aiKey">Copy key</button>
+      <p class="muted">AI requests show up in History marked "AI". To change the key, set API_KEY on Render.</p>
+    </div>
   </section>
 </main>
 

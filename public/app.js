@@ -184,6 +184,7 @@
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === name));
     if (name === 'history') loadHistory(true);
+    if (name === 'ai') loadAi();
     updateBanner();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
@@ -295,6 +296,25 @@
   }
   setInterval(poll, 1000);
   poll();
+
+  // ---------- AI ----------
+
+  let aiLoaded = false;
+  async function loadAi() {
+    if (aiLoaded) return;
+    try {
+      const j = await api('ai');
+      $('aiPrompt').textContent = j.prompt;
+      $('aiStart').textContent = j.start;
+      $('aiMcp').textContent = j.mcp;
+      $('aiOpenapi').textContent = j.openapi;
+      $('aiKey').textContent = j.key;
+      aiLoaded = true;
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copy($(b.dataset.copy).textContent)));
 
   // ---------- history ----------
 

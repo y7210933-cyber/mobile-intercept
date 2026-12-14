@@ -1,6 +1,6 @@
 {
   "name": "mobile-intercept",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "A phone-friendly intercepting proxy: browse a site, hold requests, then forward, edit, drop or copy them.",
   "main": "server.js",
   "private": true,

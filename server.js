@@ -580,7 +580,7 @@ function aiInfo(req) {
     start,
     mcp: `${base}/mcp?key=${API_KEY}`,
     openapi: `${base}/ai/openapi.json`,
-    prompt: `You can browse the web and test websites with my tool "Intercept". Open this address to read how it works: ${start}\nThen use it by opening the addresses it gives you (open a page, click items by number, type into boxes). Keep the key in every address. Every answer ends with the next links you can open.`,
+    prompt: `You can browse the web and test websites with my tool "Intercept". Open this address to read how it works: ${start}\nThen use it by opening the addresses it gives you (open a page, click items by number, type into boxes). Keep the key in every address, and add &s= with your own name (like &s=grok) the first time you open a page, so your tab is separate from other AIs. Every answer ends with the next links you can open. If a page needs JavaScript, add &js=1 when you open it.`,
   };
 }
 

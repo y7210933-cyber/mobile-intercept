@@ -10,7 +10,7 @@ Only use it on sites and apps you own or have permission to test.
 - The server rewrites links, forms, images and CSS in each page, and injects a small script so `fetch`, XHR, new elements and history changes also go back through the server.
 - When Intercept is on, the server keeps each request waiting until you choose in the Intercept tab. Turning Intercept off sends everything that is waiting.
 - Cookies a site sets are kept on the server and sent back on later requests, so logins keep working. You see them in the `Cookie:` header of each request.
-- No dependencies: plain Node.js 20+.
+- Plain Node.js 20+. The only dependencies are for the AI's JavaScript mode (puppeteer-core and a small Chromium build).
 
 ## Deploy on Render
 
@@ -36,7 +36,8 @@ Manual setup instead of the Blueprint: New > Web Service, runtime Node, build co
 AIs that have no browser of their own can use Intercept as one. Open the **AI** tab in the app and copy the message or the link into the AI chat. The AI reads a guide at `/ai?key=...` and then works by opening addresses:
 
 - `/ai/open?url=example.com`: the page comes back as plain text. Every link, button and field gets a number, like `[5: link "Sign in"]`.
-- `/ai/click?n=5`, `/ai/type?n=3&text=hello&submit=1`, `/ai/submit`, `/ai/back`, `/ai/search?q=...`
+- `/ai/click?n=5`, `/ai/type?n=3&text=hello&submit=1`, `/ai/submit`, `/ai/back`, `/ai/search?q=...` (Bing). `main=1` shows only the main content, without menus.
+- **JavaScript mode:** `/ai/open?url=...&js=1` uses a real headless Chrome for apps and modern sites. Clicking and typing then work like a person, plus `/ai/scroll`, `/ai/key?key=Escape`, `/ai/wait`, `/ai/js?code=...` (run code in the page) and `/ai/screenshot`. Every request the page makes lands in History as "AI js", which shows the site's hidden API. To fit Render's free plan it skips images and fonts, keeps at most 3 tabs, and closes after 4 idle minutes.
 - `/ai/find?q=...` finds words on the page. `/ai/ask?q=how do I log in` answers from the guide and points to matching parts of the page. `/ai/help` is the full guide.
 - `/ai/fetch` and `/ai/send` send raw HTTP requests (like Burp Repeater), and `send?id=N` replays one from History.
 - `/ai/intercept`, `/ai/pending`, `/ai/forward`, `/ai/drop`, `/ai/history`, `/ai/request`, `/ai/cookies` control the proxy.
@@ -48,7 +49,7 @@ Other ways in:
 - **MCP server:** `https://YOUR-APP.onrender.com/mcp?key=KEY` (streamable HTTP, same tools).
 - **OpenAPI schema:** `https://YOUR-APP.onrender.com/ai/openapi.json` for custom GPT actions or function calling (auth: Bearer with the key).
 
-The key is made from your password and `SESSION_SECRET`, or set `API_KEY` yourself to choose or change it. The AI's requests show in History marked "AI", and the AI shares the cookie jar with your phone. The AI browser does not run JavaScript, so it suits normal sites, forms, search results and APIs best; for app-like sites the guide tells the AI to use the site's API or your phone's History instead.
+The key is made from your password and `SESSION_SECRET`, or set `API_KEY` yourself to choose or change it. The AI's requests show in History marked "AI", and the AI shares the cookie jar with your phone. Normal mode does not run JavaScript and is fast; JavaScript mode is slower and uses more memory.
 
 ## Run locally
 

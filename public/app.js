@@ -119,7 +119,7 @@
     let s = input.trim();
     if (!s) return null;
     const looksLikeUrl = /^https?:\/\//i.test(s) || (!/\s/.test(s) && /^[^\s/]+\.[a-z]{2,}([/:?#]|$)/i.test(s)) || /^localhost(:\d+)?([/?#]|$)/i.test(s);
-    if (!looksLikeUrl) s = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(s);
+    if (!looksLikeUrl) s = 'https://www.bing.com/search?q=' + encodeURIComponent(s);
     else if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
     let u;
     try {
@@ -149,16 +149,34 @@
     go(urlInput.value);
   });
 
-  frame.addEventListener('load', () => {
+  // Proxied pages check this to know they are the main page (they then show their real path).
+  window.__miApp = true;
+
+  function frameReal() {
     try {
-      const l = frame.contentWindow.location;
-      const real = fromProxy(l.pathname + l.search + l.hash);
-      if (real) {
-        if (document.activeElement !== urlInput) urlInput.value = real;
+      const w = frame.contentWindow;
+      if (w.__miReal) return w.__miReal();
+      const l = w.location;
+      return fromProxy(l.pathname + l.search + l.hash);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function syncUrl() {
+    const real = frameReal();
+    if (real) {
+      if (document.activeElement !== urlInput) urlInput.value = real;
+      try {
         localStorage.setItem('mi_last', real);
-      }
-    } catch (e) {}
-  });
+      } catch (e) {}
+    }
+  }
+  frame.addEventListener('load', syncUrl);
+  // Apps change their address without reloading, so keep the bar up to date.
+  setInterval(() => {
+    if (frame.src && !document.hidden) syncUrl();
+  }, 1000);
 
   $('back').addEventListener('click', () => {
     try {

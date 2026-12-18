@@ -1,6 +1,8 @@
 'use strict';
 
 const http = require('http');
+const net = require('net');
+const tls = require('tls');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -252,7 +254,25 @@ function historyDetail(h) {
 // ---------- proxying ----------
 
 const DROP_REQ = new Set(['host', 'cookie', 'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'content-length', 'accept-encoding', 'origin', 'referer', 'via', 'forwarded', 'cdn-loop', 'true-client-ip', 'x-real-ip', 'x-request-start', 'priority']);
-const DROP_REQ_PREFIX = ['x-forwarded-', 'cf-', 'rndr-', 'x-render', 'sec-fetch-', 'sec-ch-'];
+const DROP_REQ_PREFIX = ['x-forwarded-', 'cf-', 'rndr-', 'x-render', 'sec-fetch-'];
+const SITE_COOKIE = 'mi_site';
+
+// The site the browser tab is showing, when its page runs at its real path (see the runtime in rewrite.js).
+function siteCookie(req) {
+  const v = parseCookies(req)[SITE_COOKIE];
+  if (!v) return null;
+  try {
+    const u = new URL(decodeURIComponent(v));
+    return /^https?:$/.test(u.protocol) ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function siteOf(a, b) {
+  const tail = (h) => h.split('.').slice(-2).join('.');
+  return tail(a.hostname) === tail(b.hostname);
+}
 const DROP_RES = new Set(['content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie', 'strict-transport-security', 'cross-origin-opener-policy', 'cross-origin-embedder-policy', 'cross-origin-resource-policy', 'public-key-pins', 'report-to', 'nel', 'alt-svc', 'clear-site-data', 'origin-agent-cluster', 'link', 'refresh', 'service-worker-allowed', 'location', 'trailer', 'upgrade']);
 
 function proxiedReferer(req) {
@@ -261,7 +281,12 @@ function proxiedReferer(req) {
   try {
     const u = new URL(ref);
     if (u.host !== req.headers.host) return null;
-    return fromProxyPath(u.pathname + u.search);
+    const p = fromProxyPath(u.pathname + u.search);
+    if (p) return p;
+    // A page shown at its real path: its referer is /that/path on our host.
+    const site = siteCookie(req);
+    if (site && !u.pathname.startsWith('/__mi/')) return new URL(u.pathname + u.search, site);
+    return null;
   } catch {
     return null;
   }
@@ -278,6 +303,16 @@ function upstreamHeaders(req, target) {
   const ref = proxiedReferer(req);
   if (req.headers.origin) out.push(['Origin', req.headers.origin === 'null' ? 'null' : ref ? ref.origin : target.origin]);
   if (ref) out.push(['Referer', ref.href]);
+  // Sec-Fetch headers as a normal browser would send them for the real site (bot checks look at these).
+  const dest = String(req.headers['sec-fetch-dest'] || '');
+  if (dest) {
+    const nav = dest === 'document' || dest === 'iframe';
+    out.push(['Sec-Fetch-Dest', nav && !ref ? 'document' : dest]);
+    out.push(['Sec-Fetch-Mode', String(req.headers['sec-fetch-mode'] || (nav ? 'navigate' : 'no-cors'))]);
+    out.push(['Sec-Fetch-Site', !ref ? 'none' : ref.origin === target.origin ? 'same-origin' : siteOf(ref, target) ? 'same-site' : 'cross-site']);
+    if (req.headers['sec-fetch-user']) out.push(['Sec-Fetch-User', String(req.headers['sec-fetch-user'])]);
+  }
+  out.push(['Accept-Encoding', 'gzip, deflate, br']);
   // Cookies: the ones sites set over HTTP (kept in the jar) plus ones page scripts set.
   const cookies = [];
   const fromJar = jar.header(target);
@@ -285,7 +320,7 @@ function upstreamHeaders(req, target) {
   const browser = (req.headers.cookie || '')
     .split(';')
     .map((s) => s.trim())
-    .filter((s) => s && !s.startsWith(AUTH_COOKIE + '='));
+    .filter((s) => s && !s.startsWith(AUTH_COOKIE + '=') && !s.startsWith(SITE_COOKIE + '='));
   if (browser.length) cookies.push(browser.join('; '));
   if (cookies.length) out.push(['Cookie', cookies.join('; ')]);
   return out;
@@ -656,11 +691,14 @@ async function route(req, res) {
     if (!target) return sendText(res, 400, 'Bad address');
     return proxy(req, res, target);
   }
-  // A proxied page asked for a root path like /api/x that the rewriter missed:
-  // send it to the same path on that page's real site.
+  // A root path like /a?d=1 or /api/x: a proxied page asked for it (or is shown at its real path).
+  // Serve it from that page's real site.
+  const dest = String(req.headers['sec-fetch-dest'] || '');
+  const site = siteCookie(req);
+  if (p === '/' && !(site && dest === 'iframe')) return serveIndex(res);
   const ref = proxiedReferer(req);
-  if (ref) return redirect(res, toProxyPath(new URL(req.url, ref.origin)), 307);
-  if (p === '/') return serveIndex(res);
+  const origin = ref ? ref.origin : site;
+  if (origin) return proxy(req, res, new URL(req.url, origin));
   return sendText(res, 404, 'Not found');
 }
 
@@ -672,6 +710,62 @@ const server = http.createServer((req, res) => {
   });
 });
 server.keepAliveTimeout = 65000;
+
+// WebSockets: /p/wss/host/path is tunnelled to wss://host/path (chat, live updates, games).
+const WS_DROP = new Set(['host', 'origin', 'cookie', 'referer', 'via', 'forwarded', 'true-client-ip', 'x-real-ip', 'x-request-start', 'cdn-loop']);
+server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => {});
+  const fail = (code, msg) => {
+    socket.end(`HTTP/1.1 ${code} ${msg}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  };
+  if (!PASSWORD || !authed(req)) return fail(401, 'Unauthorized');
+  let target = fromProxyPath(req.url);
+  if (!target) {
+    const site = siteCookie(req);
+    if (!site) return fail(404, 'Not Found');
+    target = new URL(req.url, site);
+  }
+  const secure = /^(wss|https):$/.test(target.protocol);
+  const httpTarget = new URL(target.href.replace(/^ws/, 'http'));
+  if (blockedHost(httpTarget, req)) return fail(403, 'Forbidden');
+  const port = Number(target.port) || (secure ? 443 : 80);
+  const lines = [`GET ${target.pathname}${target.search} HTTP/1.1`, `Host: ${target.host}`];
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    const lk = req.rawHeaders[i].toLowerCase();
+    if (WS_DROP.has(lk) || DROP_REQ_PREFIX.some((x) => lk.startsWith(x))) continue;
+    lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+  }
+  const ref = proxiedReferer(req);
+  lines.push(`Origin: ${ref ? ref.origin : httpTarget.origin}`);
+  const cookies = [jar.header(httpTarget), ...(req.headers.cookie || '').split(';').map((x) => x.trim()).filter((x) => x && !x.startsWith(AUTH_COOKIE + '=') && !x.startsWith(SITE_COOKIE + '='))].filter(Boolean);
+  if (cookies.length) lines.push(`Cookie: ${cookies.join('; ')}`);
+  const h = addHistory({ id: ++seq, time: Date.now(), method: 'GET', url: target.href, headers: lines.slice(1).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 2)]), body: null, notes: ['WebSocket'] });
+  const started = Date.now();
+  const up = secure ? tls.connect({ host: target.hostname, port, servername: target.hostname, ALPNProtocols: ['http/1.1'] }) : net.connect({ host: target.hostname, port });
+  up.setTimeout(20000, () => up.destroy(new Error('timeout')));
+  up.once(secure ? 'secureConnect' : 'connect', () => {
+    up.setTimeout(0);
+    up.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head && head.length) up.write(head);
+    up.once('data', (chunk) => {
+      const first = chunk.toString('latin1').split('\r\n')[0];
+      const m = /^HTTP\/1\.1 (\d+)/.exec(first);
+      h.status = m ? Number(m[1]) : null;
+      h.ms = Date.now() - started;
+      h.resBody = '[WebSocket stream]';
+      historyVersion++;
+    });
+    up.pipe(socket);
+    socket.pipe(up);
+  });
+  up.on('error', (e) => {
+    h.note = [h.note, 'Error: ' + e.message].filter(Boolean).join(', ');
+    historyVersion++;
+    if (!socket.destroyed) fail(502, 'Bad Gateway');
+  });
+  socket.on('close', () => up.destroy());
+  up.on('close', () => socket.destroy());
+});
 
 server.listen(PORT, () => {
   console.log(`Intercept listening on port ${PORT}${PASSWORD ? '' : ' (PASSWORD is not set, the site will ask you to set it)'}`);

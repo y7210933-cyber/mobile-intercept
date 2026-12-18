@@ -269,6 +269,16 @@ function siteCookie(req) {
   }
 }
 
+// Which site each page address came from, so going back or reloading /a?d=1 finds the right site
+// even after another site (an ad, a redirect) became the current one.
+const pageSites = new Map();
+function rememberPage(u) {
+  const key = u.pathname + u.search;
+  pageSites.delete(key);
+  pageSites.set(key, u.origin);
+  if (pageSites.size > 3000) pageSites.delete(pageSites.keys().next().value);
+}
+
 function siteOf(a, b) {
   const tail = (h) => h.split('.').slice(-2).join('.');
   return tail(a.hostname) === tail(b.hostname);
@@ -284,8 +294,9 @@ function proxiedReferer(req) {
     const p = fromProxyPath(u.pathname + u.search);
     if (p) return p;
     // A page shown at its real path: its referer is /that/path on our host.
-    const site = siteCookie(req);
-    if (site && !u.pathname.startsWith('/__mi/')) return new URL(u.pathname + u.search, site);
+    if (u.pathname.startsWith('/__mi/')) return null;
+    const site = pageSites.get(u.pathname + u.search) || siteCookie(req);
+    if (site) return new URL(u.pathname + u.search, site);
     return null;
   } catch {
     return null;
@@ -464,6 +475,7 @@ async function forward(item, req, res) {
     historyVersion++;
     let send = buf;
     if (kind === 'html' || kind === 'css') {
+      if (kind === 'html' && /^(document|iframe)$/.test(item.dest || '')) rememberPage(url);
       const text = decodeText(buf, charsetOf(ct, kind === 'html' ? buf : null));
       h.resBody = text.slice(0, PREVIEW);
       send = Buffer.from(kind === 'html' ? rewriteHtml(text, url) : rewriteCss(text, url), 'utf8');
@@ -697,7 +709,9 @@ async function route(req, res) {
   const site = siteCookie(req);
   if (p === '/' && !(site && dest === 'iframe')) return serveIndex(res);
   const ref = proxiedReferer(req);
-  const origin = ref ? ref.origin : site;
+  const known = pageSites.get(req.url);
+  const nav = dest === 'document' || dest === 'iframe';
+  const origin = (nav && known) || (ref && ref.origin) || known || site;
   if (origin) return proxy(req, res, new URL(req.url, origin));
   return sendText(res, 404, 'Not found');
 }
